@@ -82,6 +82,9 @@ expected statuses and bodies; the rest must match it byte for byte.
 | Route lookup | dict | `HashMap` | linear scan of a table |
 | JSON | `json.dumps` per request | formatted per request | prepared at build time, copied per request |
 
+Each folder has its own README explaining how that server works:
+[python/](python/README.md), [rust/](rust/README.md), [asm/](asm/README.md).
+
 The assembly server targets macOS on Apple Silicon (ARM64) only. Its data tables
 are generated from the CSV files by `asm/gen_data.py` during the build.
 
