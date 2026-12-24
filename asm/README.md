@@ -20,13 +20,16 @@ flowchart TD
     wait["event_loop: ask the kernel which sockets are ready"]
     which{"Which socket is ready?"}
     accept["accept the new connection, then watch_socket"]
-    read["client_ready: read the request"]
+    read["client_ready: add what arrived to the client's buffer"]
+    serve{"serve_requests: is there a complete request?"}
     close["close_client: close the socket"]
     path{"handle_request: what does the path start with?"}
     query{"parse_query: is the query valid?"}
-    fixed["send_fixed: send a stored answer with write"]
+    fixed["send_fixed: take a stored answer"]
     lookup["flights or directions: find the route in the data table"]
-    json["send_json: build the headers, send with writev"]
+    json["send_json: build the headers"]
+    send{"send_parts: did the whole answer fit in the socket?"}
+    blocked["client_blocked: watch for room in the socket instead"]
 
     start --> wait
     wait --> which
@@ -35,7 +38,9 @@ flowchart TD
     which -->|"a client socket"| read
     read -->|"nothing to read, the client left"| close
     close --> wait
-    read -->|"got a request"| path
+    read -->|"got some text"| serve
+    serve -->|"no, wait for the rest"| wait
+    serve -->|"yes"| path
     path -->|"/health"| fixed
     path -->|"anything else: 404"| fixed
     path -->|"/flights? or /directions?"| query
@@ -43,8 +48,12 @@ flowchart TD
     query -->|"yes"| lookup
     lookup -->|"directions route not in the table: 404"| fixed
     lookup -->|"found"| json
-    fixed --> wait
-    json --> wait
+    fixed --> send
+    json --> send
+    send -->|"yes, look for the next request"| serve
+    send -->|"no"| blocked
+    blocked --> wait
+    which -->|"a socket that has room again"| serve
 ```
 
 ## Files
@@ -92,14 +101,16 @@ restore it before returning (`ldp x29, x30, [sp], #16`).
 
 ### 1. Startup (`_main`)
 
-Five system calls set everything up:
+Six system calls set everything up:
 
 1. `socket` creates a TCP socket.
 2. `setsockopt` with `SO_REUSEADDR` lets the server restart immediately on the same port.
 3. `bind` attaches the socket to `127.0.0.1:8003`. The address is the
    16-byte `listen_address` constant near the end of the file.
-4. `listen` starts accepting connections.
-5. `kqueue` creates an event queue, described next.
+4. `fcntl` with `O_NONBLOCK` makes reads and writes return at once instead of
+   waiting. Accepted connections inherit this setting.
+5. `listen` starts accepting connections.
+6. `kqueue` creates an event queue, described next.
 
 ### 2. The event loop (`event_loop`)
 
@@ -114,25 +125,35 @@ next_event:   for each ready socket:
                 is it the listening socket?
                   yes -> accept the new connection and start watching it
                   no  -> a client sent something (client_ready):
-                           read it
+                           read it into that client's buffer
                            nothing to read? the client left: close the socket
-                           otherwise: handle_request
+                           otherwise: serve_requests
               back to event_loop
 ```
 
 The kernel answers with a list of 32-byte records, one per ready socket. The
-first 8 bytes of each record are the socket's number, which is all the loop
-needs.
+loop needs two fields of each: the socket's number, and whether the socket has
+data to read or room to write.
 
-`watch_socket` is the small function that adds a socket to the watch list. It
+`watch_socket` is the small function that changes the watch list. It
 fills in one of those 32-byte records and passes it to `kevent`.
 
-Because the server never waits on any single client, one slow client cannot
-block the others.
+The server never waits on any single client, so one slow client cannot block
+the others. If a client does not read its answers, its socket fills up and
+`writev` sends only part of an answer, or nothing. The server then notes how
+much was sent, stops reading from that client, and asks the kernel to report
+when the socket has room again (`client_blocked`). At that point it builds the
+same answer again, skips the bytes already sent, and carries on.
 
-### 3. Handling a request (`handle_request`)
+### 3. Handling a request (`serve_requests`, `handle_request`)
 
-After `read`, the request is plain text in the `request` buffer:
+TCP delivers a stream of bytes, not requests: one `read` may return half a
+request, or several at once. So each client has its own buffer, and
+`serve_requests` looks in it for the blank line that ends a request. It
+answers every complete request in order, and keeps an incomplete one until the
+rest arrives.
+
+`handle_request` answers one complete request, which is plain text:
 
 ```
 GET /flights?from=ZRH&to=JFK HTTP/1.1
@@ -221,7 +242,7 @@ dividing by 10, then copies them out in the right order.
 
 **Fixed answers** (`send_fixed`). The health check and the three error answers
 never change, so they are stored complete, headers included, as the
-`response_...` constants. Sending one is a single `write`.
+`response_...` constants.
 
 **JSON answers** (`send_json`). The `Content-Length` header depends on the
 body, so the headers are built in the `headers` buffer using `append` and
@@ -229,32 +250,35 @@ body, so the headers are built in the `headers` buffer using `append` and
 memory. Rather than copying them together, the server uses `writev`, which
 takes a list of (address, length) pairs and sends them as one piece.
 
+Both kinds go through `send_parts`, which also handles an answer that was
+only partly sent.
+
 ## Memory
 
 The server never asks for memory while running. Everything it needs is
-reserved at the end of `server.s` and reused for every request:
+reserved at the end of `server.s`:
 
 | Buffer | Size | Holds |
 | --- | ---: | --- |
-| `request` | 4 KB | the request being read |
+| `clients` | 1024 × 8 KB | for each client socket: its unanswered request text, and how much of the current answer was sent |
 | `headers` | 256 bytes | the response headers being built |
 | `body` | 64 KB | the flights response being built |
 | `events` | 2 KB | up to 64 ready-socket records from the kernel |
-| `change` | 32 bytes | one record, for adding a socket to the watch list |
+| `change` | 32 bytes | one record, for changing the watch list |
 | `parts` | 32 bytes | the two (address, length) pairs for `writev` |
 
-Reusing one set of buffers is safe because the server is a single thread that
-finishes each request before starting the next.
+The `clients` records are looked up by socket number. macOS only provides real
+memory for the ones that are used. The other buffers are shared by all
+clients, which is safe because the server is a single thread and nothing in
+them is needed once `writev` returns.
 
 ## Limits
 
 These shortcuts keep the code short. They are fine for a benchmark on one
 machine and would need fixing for real use:
 
-- **A request must arrive in one piece.** The server reads once and assumes it
-  has the whole request line. Small requests on a local connection always do.
-- **The answer is sent with one call, with no retry.** If the client is not
-  reading and its buffer is full, part of the answer is lost.
+- **A request can be at most 8 KB.** The connection is closed if it is longer.
+- **About 1,000 clients at once.** Further connections are closed right away.
 - **Only the `GET ` prefix is checked**, not the rest of the HTTP format.
 - **The body buffer has no overflow check at run time.** Instead,
   `gen_data.py` refuses to build if the flights data could exceed it.
