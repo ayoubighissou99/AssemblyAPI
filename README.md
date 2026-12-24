@@ -94,7 +94,21 @@ bench/run.sh
 The script builds the servers, runs the conformance test, then load-tests each
 endpoint on each server with ApacheBench (`ab`, included with macOS).
 
+To redraw the charts below from a new run:
+
+```sh
+bench/run.sh > bench/results.md
+python3 bench/plot.py
+```
+
 ### Results
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="bench/results-dark.svg">
+  <img src="bench/results-light.svg" alt="Bar charts comparing the three servers. Requests per second: Python 17,676, Rust 27,155, Assembly 27,766. CPU in the server's own code, in microseconds per request: Python 35.8, Rust 2.0, Assembly 0.4. CPU in the kernel, in microseconds per request: Python 51.7, Rust 30.5, Assembly 26.3.">
+</picture>
+
+Each bar is the mean of the three endpoints. The full numbers:
 
 Apple M1 Pro (8 cores), macOS, Python 3.13.3, Rust 1.95.0.
 200,000 requests over 64 keep-alive connections from 4 `ab` processes, per measurement.
