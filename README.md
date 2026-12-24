@@ -84,3 +84,55 @@ expected statuses and bodies; the rest must match it byte for byte.
 
 The assembly server targets macOS on Apple Silicon (ARM64) only. Its data tables
 are generated from the CSV files by `asm/gen_data.py` during the build.
+
+## Benchmark
+
+```sh
+bench/run.sh
+```
+
+The script builds the servers, runs the conformance test, then load-tests each
+endpoint on each server with ApacheBench (`ab`, included with macOS).
+
+### Results
+
+Apple M1 Pro (8 cores), macOS, Python 3.13.3, Rust 1.95.0.
+200,000 requests over 64 keep-alive connections from 4 `ab` processes, per measurement.
+
+| Endpoint | Server | Requests/sec | p99 latency (ms) | User CPU per request (µs) | System CPU per request (µs) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `/health` | Python | 18892 | 11 | 32.2 | 51.6 |
+| `/health` | Rust | 27280 | 3 | 1.4 | 30.3 |
+| `/health` | Assembly | 27824 | 3 | 0.4 | 26.2 |
+| `/flights` | Python | 16752 | 12 | 38.4 | 51.9 |
+| `/flights` | Rust | 27019 | 3 | 2.5 | 30.6 |
+| `/flights` | Assembly | 27722 | 2 | 0.5 | 26.5 |
+| `/directions` | Python | 17385 | 11 | 36.7 | 51.5 |
+| `/directions` | Rust | 27167 | 3 | 2.2 | 30.6 |
+| `/directions` | Assembly | 27752 | 2 | 0.4 | 26.3 |
+
+User CPU is time spent in the server's own code. System CPU is time the kernel
+spent on its behalf, mostly reading and writing sockets.
+
+### Reading the results
+
+- **In its own code, assembly is about 5 times cheaper than Rust and about 80
+  times cheaper than Python** (`/flights`: 0.5 µs, 2.5 µs and 38.4 µs of user
+  CPU per request).
+- **That barely shows in requests per second.** Rust and assembly both stop at
+  about 27,000 requests/sec, and that is the machine's limit, not theirs:
+  loading both servers at once still gives about 27,500 in total, with the
+  kernel's loopback networking saturated. Python is the only server slow enough
+  to be the bottleneck itself.
+- **The kernel dominates.** Even for assembly, over 98% of the CPU time per
+  request is system time. Once the language overhead is as small as Rust's,
+  removing the rest of it changes the total by only a few microseconds.
+
+### Caveats
+
+- The comparison is not purely about language. The assembly server uses an
+  event loop and prepares its JSON at build time; Python and Rust use a thread
+  per connection and build JSON on every request. See "How each one is built".
+- Client and servers share one machine and talk over loopback. Over a real
+  network, or with handlers that do real work, the gaps would look different.
+- These are single runs. Throughput varied by a few percent between runs.

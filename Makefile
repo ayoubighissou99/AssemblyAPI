@@ -3,7 +3,7 @@
 build: rust asm
 
 rust:
-	cargo build --release --manifest-path rust/Cargo.toml
+	cargo build --quiet --release --manifest-path rust/Cargo.toml
 
 asm: asm/build/server
 
