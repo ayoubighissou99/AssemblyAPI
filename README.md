@@ -60,10 +60,27 @@ Values must be plain ASCII without `"` or `\`, so no server needs JSON escaping.
 ## Running
 
 ```sh
-python3 python/server.py                                # Python, port 8001
-cargo run --release --manifest-path rust/Cargo.toml     # Rust, port 8002
-python3 tests/conformance.py 8001 8002                  # check running servers against the spec
+make build                                # builds the Rust and assembly servers
+
+python3 python/server.py                  # Python, port 8001
+./rust/target/release/server              # Rust, port 8002
+./asm/build/server                        # Assembly, port 8003
+
+python3 tests/conformance.py 8001 8002 8003   # check running servers against the spec
 ```
 
 `tests/conformance.py` takes one or more ports. The first is checked against the
 expected statuses and bodies; the rest must match it byte for byte.
+
+## How each one is built
+
+| | Python | Rust | Assembly |
+| --- | --- | --- | --- |
+| Source | `python/server.py` | `rust/src/main.rs` | `asm/server.s` |
+| Dependencies | standard library | standard library | none, calls the kernel directly |
+| Concurrency | one thread per connection | one thread per connection | one thread, `kqueue` event loop |
+| Route lookup | dict | `HashMap` | linear scan of a table |
+| JSON | `json.dumps` per request | formatted per request | prepared at build time, copied per request |
+
+The assembly server targets macOS on Apple Silicon (ARM64) only. Its data tables
+are generated from the CSV files by `asm/gen_data.py` during the build.
