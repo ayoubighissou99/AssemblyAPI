@@ -101,5 +101,5 @@ serves its client's requests one after another until the client disconnects.
 
 Python runs only one thread's Python code at a time, so the threads take turns
 rather than using several CPU cores. That is the main reason this server is the
-slowest of the three under load: about 36 microseconds of its own CPU time per
-request, against 2 for Rust and 0.4 for assembly.
+slowest of the three under load: about 35 microseconds of its own CPU time per
+request, against 2 for Rust and 0.5 for assembly.

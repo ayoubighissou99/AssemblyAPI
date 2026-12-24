@@ -2,12 +2,12 @@
 
 | Endpoint | Server | Requests/sec | p99 latency (ms) | User CPU per request (µs) | System CPU per request (µs) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `/health` | Python | 18892 | 11 | 32.2 | 51.6 |
-| `/health` | Rust | 27280 | 3 | 1.4 | 30.3 |
-| `/health` | Assembly | 27824 | 3 | 0.4 | 26.2 |
-| `/flights` | Python | 16752 | 12 | 38.4 | 51.9 |
-| `/flights` | Rust | 27019 | 3 | 2.5 | 30.6 |
-| `/flights` | Assembly | 27722 | 2 | 0.5 | 26.5 |
-| `/directions` | Python | 17385 | 11 | 36.7 | 51.5 |
-| `/directions` | Rust | 27167 | 3 | 2.2 | 30.6 |
-| `/directions` | Assembly | 27752 | 2 | 0.4 | 26.3 |
+| `/health` | Python | 19198 | 11 | 31.6 | 51.2 |
+| `/health` | Rust | 27012 | 3 | 1.5 | 31.2 |
+| `/health` | Assembly | 27402 | 3 | 0.4 | 26.5 |
+| `/flights` | Python | 16729 | 12 | 38.1 | 51.5 |
+| `/flights` | Rust | 27031 | 3 | 2.6 | 31.1 |
+| `/flights` | Assembly | 27710 | 3 | 0.7 | 26.7 |
+| `/directions` | Python | 17589 | 11 | 36.5 | 51.6 |
+| `/directions` | Rust | 27155 | 3 | 2.3 | 30.4 |
+| `/directions` | Assembly | 27815 | 3 | 0.5 | 26.3 |

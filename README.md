@@ -108,7 +108,7 @@ python3 bench/plot.py
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/results-dark.svg">
-  <img src="bench/results-light.svg" alt="Bar charts comparing the three servers. Requests per second: Python 17,676, Rust 27,155, Assembly 27,766. CPU in the server's own code, in microseconds per request: Python 35.8, Rust 2.0, Assembly 0.4. CPU in the kernel, in microseconds per request: Python 51.7, Rust 30.5, Assembly 26.3.">
+  <img src="bench/results-light.svg" alt="Bar charts comparing the three servers. Requests per second: Python 17,839, Rust 27,066, Assembly 27,642. CPU in the server's own code, in microseconds per request: Python 35.4, Rust 2.1, Assembly 0.5. CPU in the kernel, in microseconds per request: Python 51.4, Rust 30.9, Assembly 26.5.">
 </picture>
 
 Each bar is the mean of the three endpoints. The full numbers:
@@ -118,30 +118,30 @@ Apple M1 Pro (8 cores), macOS, Python 3.13.3, Rust 1.95.0.
 
 | Endpoint | Server | Requests/sec | p99 latency (ms) | User CPU per request (µs) | System CPU per request (µs) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `/health` | Python | 18892 | 11 | 32.2 | 51.6 |
-| `/health` | Rust | 27280 | 3 | 1.4 | 30.3 |
-| `/health` | Assembly | 27824 | 3 | 0.4 | 26.2 |
-| `/flights` | Python | 16752 | 12 | 38.4 | 51.9 |
-| `/flights` | Rust | 27019 | 3 | 2.5 | 30.6 |
-| `/flights` | Assembly | 27722 | 2 | 0.5 | 26.5 |
-| `/directions` | Python | 17385 | 11 | 36.7 | 51.5 |
-| `/directions` | Rust | 27167 | 3 | 2.2 | 30.6 |
-| `/directions` | Assembly | 27752 | 2 | 0.4 | 26.3 |
+| `/health` | Python | 19198 | 11 | 31.6 | 51.2 |
+| `/health` | Rust | 27012 | 3 | 1.5 | 31.2 |
+| `/health` | Assembly | 27402 | 3 | 0.4 | 26.5 |
+| `/flights` | Python | 16729 | 12 | 38.1 | 51.5 |
+| `/flights` | Rust | 27031 | 3 | 2.6 | 31.1 |
+| `/flights` | Assembly | 27710 | 3 | 0.7 | 26.7 |
+| `/directions` | Python | 17589 | 11 | 36.5 | 51.6 |
+| `/directions` | Rust | 27155 | 3 | 2.3 | 30.4 |
+| `/directions` | Assembly | 27815 | 3 | 0.5 | 26.3 |
 
 User CPU is time spent in the server's own code. System CPU is time the kernel
 spent on its behalf, mostly reading and writing sockets.
 
 ### Reading the results
 
-- **In its own code, assembly is about 5 times cheaper than Rust and about 80
-  times cheaper than Python** (`/flights`: 0.5 µs, 2.5 µs and 38.4 µs of user
+- **In its own code, assembly is about 4 times cheaper than Rust and about 55
+  times cheaper than Python** (`/flights`: 0.7 µs, 2.6 µs and 38.1 µs of user
   CPU per request).
 - **That barely shows in requests per second.** Rust and assembly both stop at
   about 27,000 requests/sec, and that is the machine's limit, not theirs:
   loading both servers at once still gives about 27,500 in total, with the
   kernel's loopback networking saturated. Python is the only server slow enough
   to be the bottleneck itself.
-- **The kernel dominates.** Even for assembly, over 98% of the CPU time per
+- **The kernel dominates.** Even for assembly, over 97% of the CPU time per
   request is system time. Once the language overhead is as small as Rust's,
   removing the rest of it changes the total by only a few microseconds.
 

@@ -11,14 +11,14 @@
 <text x="50" y="144.0" class="tick" text-anchor="end">20K</text>
 <line x1="58" x2="249.33333333333334" y1="84.0" y2="84.0" stroke="#e1e0d9"/>
 <text x="50" y="88.0" class="tick" text-anchor="end">30K</text>
-<path d="M77.9,252 V157.0 Q77.9,153.0 81.9,153.0 H97.9 Q101.9,153.0 101.9,157.0 V252 Z" fill="#2a78d6"/>
-<text x="89.9" y="146.0" class="value" text-anchor="middle">17,676</text>
+<path d="M77.9,252 V156.1 Q77.9,152.1 81.9,152.1 H97.9 Q101.9,152.1 101.9,156.1 V252 Z" fill="#2a78d6"/>
+<text x="89.9" y="145.1" class="value" text-anchor="middle">17,839</text>
 <text x="89.9" y="271" class="label" text-anchor="middle">Python</text>
-<path d="M141.7,252 V103.9 Q141.7,99.9 145.7,99.9 H161.7 Q165.7,99.9 165.7,103.9 V252 Z" fill="#eb6834"/>
-<text x="153.7" y="92.9" class="value" text-anchor="middle">27,155</text>
+<path d="M141.7,252 V104.4 Q141.7,100.4 145.7,100.4 H161.7 Q165.7,100.4 165.7,104.4 V252 Z" fill="#eb6834"/>
+<text x="153.7" y="93.4" class="value" text-anchor="middle">27,066</text>
 <text x="153.7" y="271" class="label" text-anchor="middle">Rust</text>
-<path d="M205.4,252 V100.5 Q205.4,96.5 209.4,96.5 H225.4 Q229.4,96.5 229.4,100.5 V252 Z" fill="#1baf7a"/>
-<text x="217.4" y="89.5" class="value" text-anchor="middle">27,766</text>
+<path d="M205.4,252 V101.2 Q205.4,97.2 209.4,97.2 H225.4 Q229.4,97.2 229.4,101.2 V252 Z" fill="#1baf7a"/>
+<text x="217.4" y="90.2" class="value" text-anchor="middle">27,642</text>
 <text x="217.4" y="271" class="label" text-anchor="middle">Assembly</text>
 <text x="277.33333333333337" y="36" class="title">CPU in the server’s own code</text>
 <text x="277.33333333333337" y="54" class="subtitle">Microseconds per request, lower is better</text>
@@ -30,14 +30,14 @@
 <text x="303.33333333333337" y="144.0" class="tick" text-anchor="end">40</text>
 <line x1="311.33333333333337" x2="502.66666666666674" y1="84.0" y2="84.0" stroke="#e1e0d9"/>
 <text x="303.33333333333337" y="88.0" class="tick" text-anchor="end">60</text>
-<path d="M331.2,252 V155.9 Q331.2,151.9 335.2,151.9 H351.2 Q355.2,151.9 355.2,155.9 V252 Z" fill="#2a78d6"/>
-<text x="343.2" y="144.9" class="value" text-anchor="middle">35.8</text>
+<path d="M331.2,252 V156.9 Q331.2,152.9 335.2,152.9 H351.2 Q355.2,152.9 355.2,156.9 V252 Z" fill="#2a78d6"/>
+<text x="343.2" y="145.9" class="value" text-anchor="middle">35.4</text>
 <text x="343.2" y="271" class="label" text-anchor="middle">Python</text>
-<path d="M395.0,252 V250.3 Q395.0,246.3 399.0,246.3 H415.0 Q419.0,246.3 419.0,250.3 V252 Z" fill="#eb6834"/>
-<text x="407.0" y="239.3" class="value" text-anchor="middle">2.0</text>
+<path d="M395.0,252 V250.0 Q395.0,246.0 399.0,246.0 H415.0 Q419.0,246.0 419.0,250.0 V252 Z" fill="#eb6834"/>
+<text x="407.0" y="239.0" class="value" text-anchor="middle">2.1</text>
 <text x="407.0" y="271" class="label" text-anchor="middle">Rust</text>
-<path d="M458.8,252 V252.0 Q458.8,250.8 460.0,250.8 H481.6 Q482.8,250.8 482.8,252.0 V252 Z" fill="#1baf7a"/>
-<text x="470.8" y="243.8" class="value" text-anchor="middle">0.4</text>
+<path d="M458.8,252 V252.0 Q458.8,250.5 460.3,250.5 H481.3 Q482.8,250.5 482.8,252.0 V252 Z" fill="#1baf7a"/>
+<text x="470.8" y="243.5" class="value" text-anchor="middle">0.5</text>
 <text x="470.8" y="271" class="label" text-anchor="middle">Assembly</text>
 <text x="530.6666666666667" y="36" class="title">CPU in the kernel</text>
 <text x="530.6666666666667" y="54" class="subtitle">Microseconds per request, lower is better</text>
@@ -49,14 +49,14 @@
 <text x="556.6666666666667" y="144.0" class="tick" text-anchor="end">40</text>
 <line x1="564.6666666666667" x2="756.0000000000001" y1="84.0" y2="84.0" stroke="#e1e0d9"/>
 <text x="556.6666666666667" y="88.0" class="tick" text-anchor="end">60</text>
-<path d="M584.6,252 V111.3 Q584.6,107.3 588.6,107.3 H604.6 Q608.6,107.3 608.6,111.3 V252 Z" fill="#2a78d6"/>
-<text x="596.6" y="100.3" class="value" text-anchor="middle">51.7</text>
+<path d="M584.6,252 V112.0 Q584.6,108.0 588.6,108.0 H604.6 Q608.6,108.0 608.6,112.0 V252 Z" fill="#2a78d6"/>
+<text x="596.6" y="101.0" class="value" text-anchor="middle">51.4</text>
 <text x="596.6" y="271" class="label" text-anchor="middle">Python</text>
-<path d="M648.3,252 V170.6 Q648.3,166.6 652.3,166.6 H668.3 Q672.3,166.6 672.3,170.6 V252 Z" fill="#eb6834"/>
-<text x="660.3" y="159.6" class="value" text-anchor="middle">30.5</text>
+<path d="M648.3,252 V169.5 Q648.3,165.5 652.3,165.5 H668.3 Q672.3,165.5 672.3,169.5 V252 Z" fill="#eb6834"/>
+<text x="660.3" y="158.5" class="value" text-anchor="middle">30.9</text>
 <text x="660.3" y="271" class="label" text-anchor="middle">Rust</text>
-<path d="M712.1,252 V182.3 Q712.1,178.3 716.1,178.3 H732.1 Q736.1,178.3 736.1,182.3 V252 Z" fill="#1baf7a"/>
-<text x="724.1" y="171.3" class="value" text-anchor="middle">26.3</text>
+<path d="M712.1,252 V181.8 Q712.1,177.8 716.1,177.8 H732.1 Q736.1,177.8 736.1,181.8 V252 Z" fill="#1baf7a"/>
+<text x="724.1" y="170.8" class="value" text-anchor="middle">26.5</text>
 <text x="724.1" y="271" class="label" text-anchor="middle">Assembly</text>
 <text x="24" y="302" class="note">Each bar is the mean of the three endpoints. Rust and assembly are both capped near 27,000 requests per second by loopback networking.</text>
 </svg>
