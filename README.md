@@ -60,8 +60,9 @@ Values must be plain ASCII without `"` or `\`, so no server needs JSON escaping.
 ## Running
 
 ```sh
-python3 python/server.py                 # Python, port 8001
-python3 tests/conformance.py 8001        # check a running server against the spec
+python3 python/server.py                                # Python, port 8001
+cargo run --release --manifest-path rust/Cargo.toml     # Rust, port 8002
+python3 tests/conformance.py 8001 8002                  # check running servers against the spec
 ```
 
 `tests/conformance.py` takes one or more ports. The first is checked against the
