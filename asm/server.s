@@ -5,9 +5,8 @@
 // which sockets have data, and each ready socket is served in turn.
 //
 // Limits, accepted to keep the code short:
-//   - a request must arrive in a single read (true for these small GETs)
-//   - the response is sent with a single write, with no retry if the
-//     socket buffer is full
+//   - a request must fit in REQUEST_MAX bytes, or the connection is closed
+//   - at most MAX_CLIENTS sockets, further connections are closed
 //   - the request method is not checked beyond the "GET " prefix
 //
 // How a system call works here: the call number goes in x16, arguments in
@@ -22,6 +21,7 @@
 //   x23  client socket being served
 // Used while handling one request:
 //   x24  read position in the request text
+//        (serve_requests: start of the request; also free between requests)
 //   x25  pointer to the "from" code      (flights: reused as body pointer when sending)
 //   x26  pointer to the "to" code        (flights: reused as body length when sending)
 //   x27  route key being looked up
@@ -29,11 +29,11 @@
 
     .equ    SYS_exit,       1
     .equ    SYS_read,       3
-    .equ    SYS_write,      4
     .equ    SYS_close,      6
     .equ    SYS_accept,     30
     .equ    SYS_socket,     97
     .equ    SYS_bind,       104
+    .equ    SYS_fcntl,      92
     .equ    SYS_setsockopt, 105
     .equ    SYS_listen,     106
     .equ    SYS_writev,     121
@@ -45,18 +45,45 @@
     .equ    SOL_SOCKET,     0xffff
     .equ    SO_REUSEADDR,   0x0004
     .equ    SO_NOSIGPIPE,   0x1022
+    .equ    F_SETFL,        4
+    .equ    O_NONBLOCK,     4
+    .equ    EAGAIN,         35
     .equ    EVFILT_READ,    -1
-    .equ    EV_ADD,         1
+    .equ    EVFILT_WRITE,   -2
+    .equ    EV_ADD,         0x01
+    .equ    EV_DELETE,      0x02
+    .equ    EV_ONESHOT,     0x10        // report once, then stop watching
 
     .equ    KEVENT_SIZE,    32          // size of one struct kevent
     .equ    MAX_EVENTS,     64          // events fetched per kevent call
-    .equ    REQUEST_MAX,    4096
+    .equ    REQUEST_MAX,    8192        // longest request accepted
+    .equ    MAX_CLIENTS,    1024        // sockets are numbered below this
     .equ    ENTRY_SIZE,     24          // size of one data table entry, see gen_data.py
+
+// What the server remembers about each client, see `clients` at the end.
+    .equ    CLIENT_LENGTH,  0           // bytes waiting in the buffer
+    .equ    CLIENT_START,   8           // where the next unanswered request starts
+    .equ    CLIENT_NEXT,    16          // where the request after that one starts
+    .equ    CLIENT_SENT,    24          // bytes of the current response already sent
+    .equ    CLIENT_BUFFER,  32          // the request text, REQUEST_MAX bytes
+    .equ    CLIENT_SIZE,    CLIENT_BUFFER + REQUEST_MAX
+
+// What serve_requests and handle_request return.
+    .equ    SERVE_DONE,     0           // all answered, wait for more to arrive
+    .equ    SERVE_WAIT,     1           // the socket is full, try again later
+    .equ    SERVE_FAILED,   2           // close the connection
 
 // Load the address of a symbol into a register.
 .macro lea
     adrp    $0, $1@PAGE
     add     $0, $0, $1@PAGEOFF
+.endmacro
+
+// Point a register at the record of the client socket in x23. Changes x17.
+.macro client_record
+    lea     $0, clients
+    mov     x17, #CLIENT_SIZE
+    madd    $0, x23, x17, $0
 .endmacro
 
 // Append a text constant to the output at x0. `name_len` must be defined.
@@ -101,6 +128,16 @@ _main:
     svc     #0x80
     b.cs    fatal
 
+    // Never wait inside a read or a write: return EAGAIN instead. Accepted
+    // sockets inherit this setting from the listener.
+    // fcntl(listener, F_SETFL, O_NONBLOCK)
+    mov     x0, x19
+    mov     x1, #F_SETFL
+    mov     x2, #O_NONBLOCK
+    mov     x16, #SYS_fcntl
+    svc     #0x80
+    b.cs    fatal
+
     // listen(listener, 128)
     mov     x0, x19
     mov     x1, #128
@@ -116,6 +153,8 @@ _main:
 
     // Ask to be told when the listener has a connection waiting.
     mov     x0, x19
+    mov     w1, #EVFILT_READ
+    mov     w2, #EV_ADD
     bl      watch_socket
 
 // ---------------------------------------------------------------------------
@@ -123,7 +162,7 @@ _main:
 // ---------------------------------------------------------------------------
 event_loop:
     // kevent(kqueue, NULL, 0, events, MAX_EVENTS, NULL) blocks until at
-    // least one watched socket is readable and returns how many are.
+    // least one watched socket is ready and returns how many are.
     mov     x0, x20
     mov     x1, #0
     mov     x2, #0
@@ -153,10 +192,18 @@ next_event:
     svc     #0x80
     b.cs    next_event
     mov     x23, x0
+    cmp     x23, #MAX_CLIENTS
+    b.hs    close_client                // no room to remember this client
+
+    // Start with an empty record: the socket number may have been used before.
+    client_record x9
+    stp     xzr, xzr, [x9]              // CLIENT_LENGTH, CLIENT_START
+    stp     xzr, xzr, [x9, #16]         // CLIENT_NEXT, CLIENT_SENT
 
     // Writing to a socket the client already closed must return an error
     // instead of killing the process with SIGPIPE.
     // setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, 4)
+    mov     x0, x23
     mov     x1, #SOL_SOCKET
     mov     x2, #SO_NOSIGPIPE
     lea     x3, one
@@ -164,21 +211,66 @@ next_event:
     mov     x16, #SYS_setsockopt
     svc     #0x80
 
+watch_client:
     mov     x0, x23
+    mov     w1, #EVFILT_READ
+    mov     w2, #EV_ADD
     bl      watch_socket
     b       next_event
 
 client_ready:
-    // read(client, request, REQUEST_MAX)
+    ldrsh   w9, [x22, #8 - KEVENT_SIZE] // second field of the event: the filter
+    cmp     w9, #EVFILT_WRITE
+    b.eq    client_writable
+
+    // Add what arrived to the end of the client's buffer. There is always
+    // room, because serve_requests never leaves the buffer full.
+    // read(client, buffer + length, REQUEST_MAX - length)
+    client_record x24
+    ldr     x9, [x24, #CLIENT_LENGTH]
     mov     x0, x23
-    lea     x1, request
+    add     x1, x24, #CLIENT_BUFFER
+    add     x1, x1, x9
     mov     x2, #REQUEST_MAX
+    sub     x2, x2, x9
     mov     x16, #SYS_read
     svc     #0x80
-    b.cs    close_client
+    b.cs    1f
     cbz     x0, close_client            // 0 bytes: the client closed the connection
-    bl      handle_request
+    ldr     x9, [x24, #CLIENT_LENGTH]
+    add     x9, x9, x0
+    str     x9, [x24, #CLIENT_LENGTH]
+    bl      serve_requests
+    cmp     x0, #SERVE_WAIT
+    b.eq    client_blocked
+    b.hi    close_client
     b       next_event
+1:  cmp     x0, #EAGAIN                 // nothing to read after all
+    b.eq    next_event
+    b       close_client
+
+client_blocked:
+    // The client is not reading its responses, so its socket is full. Stop
+    // reading its requests and continue once the socket has room again.
+    mov     x0, x23
+    mov     w1, #EVFILT_READ
+    mov     w2, #EV_DELETE
+    bl      watch_socket
+wait_writable:
+    mov     x0, x23
+    mov     w1, #EVFILT_WRITE
+    mov     w2, #(EV_ADD | EV_ONESHOT)
+    bl      watch_socket
+    b       next_event
+
+client_writable:
+    // Room again: finish the interrupted response and any requests after it,
+    // then go back to reading.
+    bl      serve_requests
+    cmp     x0, #SERVE_WAIT
+    b.eq    wait_writable
+    b.hi    close_client
+    b       watch_client
 
 close_client:
     // Closing a socket also removes it from the kqueue.
@@ -193,21 +285,21 @@ fatal:
     svc     #0x80
 
 // ---------------------------------------------------------------------------
-// watch_socket: register socket x0 with the kqueue for "readable" events.
+// watch_socket: change how the kqueue watches socket x0.
+// w1 = which events (EVFILT_...), w2 = what to do (EV_...).
 // ---------------------------------------------------------------------------
 watch_socket:
     // Fill in a struct kevent: { ident, filter, flags, fflags, data, udata }
-    lea     x1, change
-    str     x0, [x1]                    // ident  = the socket
-    mov     w2, #EVFILT_READ
-    strh    w2, [x1, #8]                // filter = readable
-    mov     w2, #EV_ADD
-    strh    w2, [x1, #10]               // flags  = add to the queue
-    str     wzr, [x1, #12]
-    str     xzr, [x1, #16]
-    str     xzr, [x1, #24]
+    lea     x9, change
+    str     x0, [x9]                    // ident  = the socket
+    strh    w1, [x9, #8]                // filter = readable or writable
+    strh    w2, [x9, #10]               // flags  = add or delete
+    str     wzr, [x9, #12]
+    str     xzr, [x9, #16]
+    str     xzr, [x9, #24]
     // kevent(kqueue, &change, 1, NULL, 0, NULL)
     mov     x0, x20
+    mov     x1, x9
     mov     x2, #1
     mov     x3, #0
     mov     x4, #0
@@ -217,12 +309,73 @@ watch_socket:
     ret
 
 // ---------------------------------------------------------------------------
-// handle_request: answer the request of x0 bytes sitting in `request`.
+// serve_requests: answer every complete request in the client's buffer.
+// Returns SERVE_DONE, SERVE_WAIT or SERVE_FAILED in x0.
+// ---------------------------------------------------------------------------
+serve_requests:
+    stp     x29, x30, [sp, #-16]!
+
+next_request:
+    client_record x9
+    ldp     x10, x11, [x9]              // CLIENT_LENGTH, CLIENT_START
+    add     x12, x9, #CLIENT_BUFFER     // x12 = start of the buffer
+    add     x24, x12, x11               // x24 = start of the request
+    add     x13, x12, x10               // x13 = end of the text received so far
+
+    // A request is complete once the blank line after its headers is there:
+    // look for the four bytes "\r\n\r\n", with x14 just past them.
+    mov     w15, #0x0a0d                // "\r\n" as a number, low byte first
+    movk    w15, #0x0a0d, lsl #16
+    add     x14, x24, #4
+1:  cmp     x14, x13
+    b.hi    request_incomplete
+    ldur    w16, [x14, #-4]
+    cmp     w16, w15
+    b.eq    2f
+    add     x14, x14, #1
+    b       1b
+
+2:  sub     x14, x14, x12
+    str     x14, [x9, #CLIENT_NEXT]
+    bl      handle_request
+    cbnz    x0, serve_return            // SERVE_WAIT or SERVE_FAILED
+
+    // Sent in full: move on to the next request.
+    client_record x9
+    ldr     x10, [x9, #CLIENT_NEXT]
+    str     x10, [x9, #CLIENT_START]
+    str     xzr, [x9, #CLIENT_SENT]
+    b       next_request
+
+request_incomplete:
+    // Move the incomplete request, if any, to the front of the buffer to
+    // make room for the rest of it.
+    sub     x2, x10, x11
+    str     x2, [x9, #CLIENT_LENGTH]
+    str     xzr, [x9, #CLIENT_START]
+    mov     x0, #SERVE_FAILED
+    cmp     x2, #REQUEST_MAX            // the buffer is full: request too long
+    b.eq    serve_return
+    cbz     x11, 3f                     // already at the front
+    mov     x0, x12
+    mov     x1, x24
+    bl      append
+3:  mov     x0, #SERVE_DONE
+
+serve_return:
+    ldp     x29, x30, [sp], #16
+    ret
+
+// ---------------------------------------------------------------------------
+// handle_request: answer the complete request at x24.
+// Returns SERVE_DONE, SERVE_WAIT or SERVE_FAILED in x0. After SERVE_WAIT,
+// calling it again for the same request sends the rest of the response.
+//
+// The end of the request needs no check: matching stops at the blank line at
+// the latest, because no constant contains a line break.
 // ---------------------------------------------------------------------------
 handle_request:
     stp     x29, x30, [sp, #-16]!
-    lea     x24, request
-    strb    wzr, [x24, x0]              // end marker, so stale bytes are never matched
 
     mov     x0, x24
     lea     x1, text_get
@@ -270,10 +423,10 @@ send_no_route:
 
 // Send a complete, prepared response: x1 = address, x2 = length.
 send_fixed:
-    mov     x0, x23
-    mov     x16, #SYS_write
-    svc     #0x80
-    b       request_done
+    lea     x4, parts
+    stp     x1, x2, [x4]
+    stp     x1, xzr, [x4, #16]          // no second part
+    b       send_parts
 
 // GET /directions?from=AAA&to=BBB    (x0 points just past the "?")
 directions:
@@ -364,12 +517,46 @@ send_json:
     sub     x6, x0, x5
     stp     x5, x6, [x4]
     stp     x25, x26, [x4, #16]
+    // fall through
+
+// Send the response described by the two entries at x4 = parts.
+send_parts:
+    // If an earlier attempt sent some of this response, skip those bytes:
+    // first from the first part, then from the second.
+    client_record x24
+    ldr     x9, [x24, #CLIENT_SENT]
+    ldp     x5, x6, [x4]
+    ldp     x7, x8, [x4, #16]
+    cmp     x9, x6
+    csel    x10, x9, x6, lo             // x10 = bytes to skip in the first part
+    add     x5, x5, x10
+    sub     x6, x6, x10
+    sub     x9, x9, x10                 // x9  = bytes to skip in the second part
+    add     x7, x7, x9
+    sub     x8, x8, x9
+    stp     x5, x6, [x4]
+    stp     x7, x8, [x4, #16]
+    add     x26, x6, x8                 // x26 = bytes left to send
+
     // writev(client, parts, 2)
     mov     x0, x23
     mov     x1, x4
     mov     x2, #2
     mov     x16, #SYS_writev
     svc     #0x80
+    b.cs    1f
+    ldr     x9, [x24, #CLIENT_SENT]
+    add     x9, x9, x0
+    str     x9, [x24, #CLIENT_SENT]
+    cmp     x0, x26
+    mov     x0, #SERVE_DONE
+    b.eq    request_done
+    mov     x0, #SERVE_WAIT             // only part of it fitted
+    b       request_done
+1:  cmp     x0, #EAGAIN
+    mov     x0, #SERVE_WAIT             // none of it fitted
+    b.eq    request_done
+    mov     x0, #SERVE_FAILED
 
 request_done:
     ldp     x29, x30, [sp], #16
@@ -570,7 +757,7 @@ response_no_route:
 // ---------------------------------------------------------------------------
     .zerofill __DATA,__bss,change,KEVENT_SIZE,3             // one struct kevent to register
     .zerofill __DATA,__bss,events,KEVENT_SIZE*MAX_EVENTS,3  // events returned by the kernel
-    .zerofill __DATA,__bss,request,REQUEST_MAX+16,3         // incoming request text
+    .zerofill __DATA,__bss,clients,CLIENT_SIZE*MAX_CLIENTS,3 // one record per client socket
     .zerofill __DATA,__bss,headers,256,3                    // response headers being built
     .zerofill __DATA,__bss,body,65536,3                     // response body being built
     .zerofill __DATA,__bss,parts,32,3                       // (address, length) pairs for writev
