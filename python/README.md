@@ -8,6 +8,40 @@ python3 python/server.py      # from the repository root
 curl 'http://127.0.0.1:8001/flights?from=ZRH&to=JFK'
 ```
 
+## Overview
+
+```mermaid
+flowchart TD
+    csv["data/*.csv"]
+    load["load_flights, load_directions: run once at startup"]
+    dicts["FLIGHTS and DIRECTIONS dictionaries, keyed by route"]
+    client["Client connects"]
+    server["ThreadingHTTPServer: starts one thread per connection"]
+    handler["Handler.do_GET: the standard library has parsed the request"]
+    route{"route: what does the path start with?"}
+    query{"Does the query match the pattern?"}
+    lookup["Look up the route in the dictionary"]
+    dumps["json.dumps builds the body"]
+    fixed["A fixed answer, built once at startup"]
+    send["do_GET writes the status line, 3 headers and the body. The connection stays open for the next request"]
+
+    csv --> load
+    load --> dicts
+    dicts -.-> lookup
+    client --> server
+    server --> handler
+    handler --> route
+    route -->|"/health"| fixed
+    route -->|"anything else: 404"| fixed
+    route -->|"/flights? or /directions?"| query
+    query -->|"no: 400"| fixed
+    query -->|"yes"| lookup
+    lookup -->|"directions route missing: 404"| fixed
+    lookup -->|"found"| dumps
+    dumps --> send
+    fixed --> send
+```
+
 ## How it works
 
 ### 1. Loading the data (once, at startup)

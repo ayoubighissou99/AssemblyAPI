@@ -9,6 +9,40 @@ make rust                         # from the repository root
 curl 'http://127.0.0.1:8002/flights?from=ZRH&to=JFK'
 ```
 
+## Overview
+
+```mermaid
+flowchart TD
+    csv["data/*.csv, copied into the program at compile time"]
+    load["Api::load: runs once at startup"]
+    maps["flights and directions hash maps, keyed by route"]
+    client["Client connects"]
+    main["main: starts one thread per connection"]
+    handle["handle: read bytes until a full request has arrived"]
+    route{"Api::route: what does the path start with?"}
+    query{"parse_query: is the query valid?"}
+    lookup["Look up the route in the hash map"]
+    json["flights_json or directions_json builds the body"]
+    fixed["A fixed answer"]
+    send["handle sends the status line, 3 headers and the body in one write. The connection stays open for the next request"]
+
+    csv --> load
+    load --> maps
+    maps -.-> lookup
+    client --> main
+    main --> handle
+    handle --> route
+    route -->|"/health"| fixed
+    route -->|"anything else: 404"| fixed
+    route -->|"/flights? or /directions?"| query
+    query -->|"no: 400"| fixed
+    query -->|"yes"| lookup
+    lookup -->|"directions route missing: 404"| fixed
+    lookup -->|"found"| json
+    json --> send
+    fixed --> send
+```
+
 ## How it works
 
 ### 1. The data is inside the program

@@ -10,6 +10,43 @@ make asm              # from the repository root
 curl 'http://127.0.0.1:8003/flights?from=ZRH&to=JFK'
 ```
 
+## Overview
+
+The names in the boxes are labels in `server.s`.
+
+```mermaid
+flowchart TD
+    start["_main: create the listening socket and the kqueue"]
+    wait["event_loop: ask the kernel which sockets are ready"]
+    which{"Which socket is ready?"}
+    accept["accept the new connection, then watch_socket"]
+    read["client_ready: read the request"]
+    close["close_client: close the socket"]
+    path{"handle_request: what does the path start with?"}
+    query{"parse_query: is the query valid?"}
+    fixed["send_fixed: send a stored answer with write"]
+    lookup["flights or directions: find the route in the data table"]
+    json["send_json: build the headers, send with writev"]
+
+    start --> wait
+    wait --> which
+    which -->|"the listening socket"| accept
+    accept --> wait
+    which -->|"a client socket"| read
+    read -->|"nothing to read, the client left"| close
+    close --> wait
+    read -->|"got a request"| path
+    path -->|"/health"| fixed
+    path -->|"anything else: 404"| fixed
+    path -->|"/flights? or /directions?"| query
+    query -->|"no: 400"| fixed
+    query -->|"yes"| lookup
+    lookup -->|"directions route not in the table: 404"| fixed
+    lookup -->|"found"| json
+    fixed --> wait
+    json --> wait
+```
+
 ## Files
 
 | File | What it is |
