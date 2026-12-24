@@ -56,3 +56,13 @@ Values must be plain ASCII without `"` or `\`, so no server needs JSON escaping.
 
 - `data/flights.csv`: `from;to;flight;airline;depart;arrive;price_usd`
 - `data/directions.csv`: `from;to;distance_km;duration_min;steps`
+
+## Running
+
+```sh
+python3 python/server.py                 # Python, port 8001
+python3 tests/conformance.py 8001        # check a running server against the spec
+```
+
+`tests/conformance.py` takes one or more ports. The first is checked against the
+expected statuses and bodies; the rest must match it byte for byte.
